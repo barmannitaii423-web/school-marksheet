@@ -2573,10 +2573,10 @@ body.login-locked{overflow:hidden}
 <div id="ownerLoginGate" class="owner-login-gate">
  <div class="owner-login-card">
   <h2 id="ownerLoginTitle">Owner Login</h2>
-  <p id="ownerLoginMessage">Enter the preset owner username and password to access the marksheet system.</p>
+  <p id="ownerLoginMessage">Sign in with your school owner email and password.</p>
   <form id="ownerLoginForm">
-   <label for="ownerUsername">Username</label>
-   <input id="ownerUsername" type="text" autocomplete="username" required maxlength="40">
+   <label for="ownerUsername">Owner email</label>
+   <input id="ownerUsername" type="email" autocomplete="username" required maxlength="120">
    <label for="ownerPassword">Password</label>
    <input id="ownerPassword" type="password" autocomplete="current-password" required minlength="8">
    <label id="ownerConfirmLabel" for="ownerConfirmPassword" class="hidden">Confirm password</label>
@@ -2584,7 +2584,7 @@ body.login-locked{overflow:hidden}
    <button id="ownerLoginButton" type="submit">Log In</button>
    <p id="ownerLoginError" role="alert" aria-live="polite"></p>
   </form>
-  <small id="ownerLoginHelp">Password-protected school marksheet system. Contact the administrator for login details.</small>
+  <small id="ownerLoginHelp">Use the email and password created in Supabase Authentication. New accounts must be created by the project owner.</small>
  </div>
 </div>
 
@@ -2603,7 +2603,7 @@ body.login-locked{overflow:hidden}
  </div>
 </div>
 
-<header><button id="ownerLogout" class="no-print" type="button" style="float:right">Log Out</button><button id="ownerChangePassword" class="no-print" type="button" style="float:right;margin-right:8px">Change Password</button><h1>Bulk Marksheet Management System</h1><p>Kamak hyaguri Ramkrishna Sishu Udyan — Student Progress Reports</p></header>
+<header><button id="ownerLogout" class="no-print" type="button" style="float:right">Log Out</button><h1>Bulk Marksheet Management System</h1><p>Kamak hyaguri Ramkrishna Sishu Udyan — Student Progress Reports</p></header>
 <main>
 <nav class="tabs no-print"><button class="active" data-tab="records">Student Records</button><button data-tab="marksheet">View / Print Marksheet</button><button data-tab="settings">Settings & Backup</button></nav>
 <section id="records" class="panel">
@@ -2722,6 +2722,7 @@ body.login-locked{overflow:hidden}
 <h3>Subject Marks</h3><div class="tablewrap"><table><thead><tr><th>Subject</th><th>1st Unit /20</th><th>2nd Unit /30</th><th>3rd Unit /50</th></tr></thead><tbody id="markfields"></tbody></table></div>
 <div class="grid"><div><label>PT + WE (out of 100)</label><input id="ptwe" type="number" min="0" max="100" step=".5"></div><div><label>Co-curricular Activities</label><input id="co"></div><div><label>Position in Class (Automatic)</label><input id="position" placeholder="Calculated after saving marks" readonly></div><div><label>Promoted to Class</label><input id="promoted" placeholder="e.g. VI"></div></div><button type="submit">Save Student</button></form>
 </dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const SUBJECTS=["BENGALI","ENGLISH","MATHEMATICS","GK","MANISHI KATHAN","DRAWING","HINDI","SCIENCE","HISTORY","GEOGRAPHY"],MAX=[20,30,50];
 const GRADES=[["AA",90],["A+",80],["A",70],["B+",60],["B",50],["C+",40],["C",30],["D",20],["F",0]];
@@ -3315,131 +3316,61 @@ $("csvin").onchange=async e=>{
 };
 refreshPositions();localStorage.setItem("kr_marks_students",JSON.stringify(data));initFields();drawList();drawSelect();
 
-// Owner login and password management.
+// Supabase owner authentication and per-owner cloud storage.
 (()=>{
+ const SUPABASE_URL="https://gwkchacezavxffdwevzx.supabase.co";
+ const SUPABASE_KEY="sb_publishable_PpenxotB7u0pHSj0ggd1Vw_oxWNh59-";
  const gate=document.getElementById("ownerLoginGate"),form=document.getElementById("ownerLoginForm");
- const title=document.getElementById("ownerLoginTitle"),message=document.getElementById("ownerLoginMessage");
- const user=document.getElementById("ownerUsername"),pass=document.getElementById("ownerPassword");
- const confirmPass=document.getElementById("ownerConfirmPassword"),confirmLabel=document.getElementById("ownerConfirmLabel");
- const button=document.getElementById("ownerLoginButton"),error=document.getElementById("ownerLoginError");
- const logout=document.getElementById("ownerLogout"),resetLogin=document.getElementById("ownerResetLogin");
- const changeButton=document.getElementById("ownerChangePassword"),changeDialog=document.getElementById("ownerChangeDialog");
- const changeForm=document.getElementById("ownerChangeForm"),currentPass=document.getElementById("ownerCurrentPassword");
- const newPass=document.getElementById("ownerNewPassword"),newPassConfirm=document.getElementById("ownerNewPasswordConfirm");
- const changeError=document.getElementById("ownerChangeError");
- const CRED_KEY="kr_marks_owner_credentials_secure_v2",SESSION_KEY="kr_marks_owner_session_secure_v2";
- let setup=false;
- const enc=new TextEncoder();
-async function hashPassword(password,salt){
-  const input=new Uint8Array([...salt,...enc.encode(password)]);
-  // Web Crypto is unavailable on some Android file:// viewers, so use a
-  // bundled SHA-256 fallback to keep offline login working.
-  if(globalThis.crypto?.subtle){
-   const bytes=await globalThis.crypto.subtle.digest("SHA-256",input);
-   return Array.from(new Uint8Array(bytes)).map(x=>x.toString(16).padStart(2,"0")).join("");
-  }
-  const K=[
-   0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-   0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-   0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-   0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-   0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-   0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-   0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-   0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
-  ];
-  const rotr=(x,n)=>(x>>>n)|(x<<(32-n));
-  const bitLen=input.length*8, paddedLen=Math.ceil((input.length+9)/64)*64;
-  const msg=new Uint8Array(paddedLen); msg.set(input); msg[input.length]=0x80;
-  const view=new DataView(msg.buffer);
-  view.setUint32(paddedLen-8,Math.floor(bitLen/0x100000000));
-  view.setUint32(paddedLen-4,bitLen>>>0);
-  let H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
-  for(let off=0;off<paddedLen;off+=64){
-   const w=new Uint32Array(64);
-   for(let i=0;i<16;i++)w[i]=view.getUint32(off+i*4);
-   for(let i=16;i<64;i++){
-    const a=w[i-15],b=w[i-2];
-    const s0=rotr(a,7)^rotr(a,18)^(a>>>3),s1=rotr(b,17)^rotr(b,19)^(b>>>10);
-    w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0;
-   }
-   let [a,b,c,d,e,f,g,h]=H;
-   for(let i=0;i<64;i++){
-    const S1=rotr(e,6)^rotr(e,11)^rotr(e,25), ch=(e&f)^(~e&g);
-    const t1=(h+S1+ch+K[i]+w[i])>>>0;
-    const S0=rotr(a,2)^rotr(a,13)^rotr(a,22), maj=(a&b)^(a&c)^(b&c);
-    const t2=(S0+maj)>>>0;
-    h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;
-   }
-   H=H.map((v,i)=>(v+[a,b,c,d,e,f,g,h][i])>>>0);
-  }
-  return H.map(v=>v.toString(16).padStart(8,"0")).join("");
- }
- function randomSalt(){
-  const a=new Uint8Array(16);crypto.getRandomValues(a);return Array.from(a);
- }
- 
- function setSetupMode(enabled){
-  setup=!!enabled;
-  title.textContent=setup?"Reset Owner Password":"Owner Login";
-  message.textContent=setup?"Set a new username and password. Password must contain at least 8 characters.":"Enter the owner username and password to access the marksheet system.";
-  confirmLabel.style.display=setup?"block":"none";confirmPass.style.display=setup?"block":"none";
-  confirmPass.disabled=!setup;confirmPass.required=setup;
-  button.textContent=setup?"Save New Login":"Log In";error.textContent="";
- }
- function showGate(){document.body.classList.add("login-locked");gate.classList.remove("hidden");setSetupMode(false)}
- function unlock(){gate.classList.add("hidden");document.body.classList.remove("login-locked");sessionStorage.setItem(SESSION_KEY,"1")}
- async function ensurePresetLogin(){
-  if(!localStorage.getItem(CRED_KEY)){
-   const salt=randomSalt(),digest=await hashPassword("KRSU@Admin#2026",salt);
-   if(!localStorage.getItem(CRED_KEY))localStorage.setItem(CRED_KEY,JSON.stringify({username:"admin",salt,digest}));
+ const email=document.getElementById("ownerUsername"),pass=document.getElementById("ownerPassword");
+ const error=document.getElementById("ownerLoginError"),logout=document.getElementById("ownerLogout");
+ const client=window.supabase?.createClient(SUPABASE_URL,SUPABASE_KEY);
+ let ownerId=null, syncTimer=null, syncing=false;
+ function showGate(){document.body.classList.add("login-locked");gate.classList.remove("hidden")}
+ function unlock(){gate.classList.add("hidden");document.body.classList.remove("login-locked")}
+ function message(t){error.textContent=t}
+ async function cloudLoad(){
+  const {data:row,error:e}=await client.from("school_data").select("students,settings").eq("owner_id",ownerId).maybeSingle();
+  if(e)throw e;
+  if(row){
+   data=Array.isArray(row.students)?row.students:[];cfg=row.settings&&typeof row.settings==="object"?row.settings:{};
+   localStorage.setItem("kr_marks_students",JSON.stringify(data));localStorage.setItem("kr_marks_settings",JSON.stringify(cfg));
+  }else{
+   // First sign-in: migrate this browser's existing records without overwriting any cloud row.
+   await cloudSave();
   }
  }
- (async()=>{
+ async function cloudSave(){
+  if(!ownerId||syncing)return;
+  syncing=true;
   try{
-   await ensurePresetLogin();
-   if(sessionStorage.getItem(SESSION_KEY)==="1"&&localStorage.getItem(CRED_KEY)){gate.classList.add("hidden");document.body.classList.remove("login-locked")}
-   else showGate();
-  }catch(e){showGate();error.textContent="Browser storage is unavailable. Open this HTML file directly in Google Chrome."}
- })();
+   const payload={owner_id:ownerId,students:data,settings:cfg,updated_at:new Date().toISOString()};
+   const {error:e}=await client.from("school_data").upsert(payload,{onConflict:"owner_id"});
+   if(e)throw e;
+  }catch(e){console.error("Cloud sync failed",e);const el=document.getElementById("cloudSyncStatus");if(el)el.textContent="Cloud sync failed — check internet and Supabase setup."}
+  finally{syncing=false}
+ }
+ function scheduleSync(){if(!ownerId)return;clearTimeout(syncTimer);syncTimer=setTimeout(cloudSave,700)}
+ // Intercept the app's existing local saves so records, settings and signature changes sync.
+ const originalSetItem=localStorage.setItem.bind(localStorage);
+ localStorage.setItem=function(k,v){originalSetItem(k,v);if(k==="kr_marks_students"||k==="kr_marks_settings")scheduleSync()};
+ async function enter(session){
+  ownerId=session.user.id;
+  try{await cloudLoad();refreshPositions();drawList();drawSelect();if(typeof refreshRecordFilters==="function")refreshRecordFilters();if(typeof refreshRankListFilters==="function")refreshRankListFilters();if(typeof drawPreview==="function")drawPreview();unlock();
+   let status=document.getElementById("cloudSyncStatus");if(!status){status=document.createElement("small");status.id="cloudSyncStatus";status.style.cssText="display:block;text-align:center;padding:5px;color:#fff;background:#287a42";document.querySelector("header")?.appendChild(status)}status.textContent="Connected — records are syncing to Supabase.";
+  }catch(e){ownerId=null;showGate();message("Signed in, but cloud database setup is incomplete: "+(e.message||e));}
+ }
+ if(!client){showGate();message("Supabase library did not load. Check your internet connection and reload.");return}
  form.addEventListener("submit",async ev=>{
-  ev.preventDefault();error.textContent="";
-  const username=user.value.trim(),password=pass.value;
-  if(!username){error.textContent="Enter a username.";return}
-  if(password.length<8){error.textContent="Password must be at least 8 characters.";return}
-  try{
-   if(setup){
-    if(password!==confirmPass.value){error.textContent="Passwords do not match.";return}
-    const salt=randomSalt(),digest=await hashPassword(password,salt);
-    localStorage.setItem(CRED_KEY,JSON.stringify({username,salt,digest}));
-    form.reset();setSetupMode(false);unlock();alert("New owner login saved successfully.");return;
-   }
-   await ensurePresetLogin();
-   const saved=JSON.parse(localStorage.getItem(CRED_KEY)||"null");
-   if(!saved||username!==saved.username||await hashPassword(password,saved.salt)!==saved.digest){error.textContent="Incorrect username or password.";return}
-   form.reset();unlock();
-  }catch(e){error.textContent="Could not save or verify login. Open the file directly in Chrome and ensure browser storage is enabled."}
+  ev.preventDefault();message("");
+  const mail=email.value.trim(),password=pass.value;
+  if(!mail||!password){message("Enter your owner email and password.");return}
+  const btn=document.getElementById("ownerLoginButton");btn.disabled=true;btn.textContent="Signing in…";
+  try{const {data:auth,error:e}=await client.auth.signInWithPassword({email:mail,password});if(e)throw e;form.reset();await enter(auth.session)}
+  catch(e){message(e.message||"Login failed. Check your email and password.")}
+  finally{btn.disabled=false;btn.textContent="Log In"}
  });
- if(resetLogin)resetLogin.onclick=()=>{
-  user.value="";pass.value="";confirmPass.value="";sessionStorage.removeItem(SESSION_KEY);
-  setSetupMode(true);confirmLabel.style.display="block";confirmPass.style.display="block";
-  confirmPass.disabled=false;confirmPass.required=true;user.focus();
- };
- if(changeButton)changeButton.onclick=()=>{changeForm.reset();changeError.textContent="";changeDialog.classList.remove("hidden");currentPass.focus()};
- document.getElementById("ownerCancelChange").onclick=()=>{changeDialog.classList.add("hidden");changeForm.reset();changeError.textContent=""};
- changeForm.addEventListener("submit",async ev=>{
-  ev.preventDefault();changeError.textContent="";
-  const oldPassword=currentPass.value,nextPassword=newPass.value;
-  if(nextPassword.length<8){changeError.textContent="New password must be at least 8 characters.";return}
-  if(nextPassword!==newPassConfirm.value){changeError.textContent="New passwords do not match.";return}
-  try{
-   const saved=JSON.parse(localStorage.getItem(CRED_KEY)||"null");
-   if(!saved||await hashPassword(oldPassword,saved.salt)!==saved.digest){changeError.textContent="Current password is incorrect.";return}
-   const salt=randomSalt(),digest=await hashPassword(nextPassword,salt);
-   localStorage.setItem(CRED_KEY,JSON.stringify({username:saved.username,salt,digest}));
-   changeForm.reset();changeDialog.classList.add("hidden");alert("Password changed successfully.");
-  }catch(e){changeError.textContent="Could not update password. Check browser storage and try again."}
- });
- if(logout)logout.onclick=()=>{sessionStorage.removeItem(SESSION_KEY);showGate()};
+ if(logout)logout.onclick=async()=>{await client.auth.signOut();ownerId=null;showGate()};
+ client.auth.getSession().then(async({data,error:e})=>{if(e){showGate();message(e.message);return}if(data.session)await enter(data.session);else showGate()});
+ client.auth.onAuthStateChange((event,session)=>{if(event==="SIGNED_OUT"){ownerId=null;showGate()}});
 })();
 </script></body></html>
